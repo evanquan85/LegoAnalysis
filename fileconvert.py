@@ -1,57 +1,192 @@
+import os
 import pandas as pd
 
-file_path = r'C:\Users\VICON-OEM\Desktop\Lego Plug-in Gait Outputs\Ali_BL.csv'
+folder_path = r'C:\Users\VICON-OEM\Desktop\Lego Plug-in Gait Outputs'
+window_size = 5
 
-# --- Step 1: Read headers and data ---
-header_rows = pd.read_csv(file_path, nrows=5, header=None)
-data = pd.read_csv(file_path, skiprows=5, header=None)
+all_results = []
 
-# --- Step 2: Flatten headers ---
-new_columns = []
-for col in range(header_rows.shape[1]):
-    parts = [str(header_rows.iloc[row, col]).strip() for row in range(5) if str(header_rows.iloc[row, col]).strip() not in ["nan",""]]
-    new_columns.append("_".join(parts))
+for file_name in os.listdir(folder_path):
 
-data.columns = new_columns
+    if file_name.endswith(".csv"):
 
-# --- Step 3: Drop unnecessary columns ---
-data = data.loc[:, ~data.columns.str.contains("Unnamed")]
+        file_path = os.path.join(folder_path, file_name)
 
-# --- Step 4: Rename Frame and drop Sub Frame ---
-data = data.rename(columns={'Model Outputs_100_Frame': 'Frame'})
-if 'Sub Frame' in data.columns:
-    data = data.drop(columns=['Sub Frame'])
+        print(f"Processing: {file_name}")
 
-# --- Step 5: Build mapping dynamically ---
+        # ---- Example: Extract participant + trial from filename ----
+        # Assumes format like: Ali_BL.csv
+        base_name = os.path.splitext(file_name)[0]
+        participant_id, trial = base_name.split("_")
 
-# Joints and what axes we want
-joints = {
-    'LAnkleAngles': ['X','Y'],
-    'LKneeAngles': ['X'],
-    'LHipAngles': ['X'],
-    'RAnkleAngles': ['X','Y'],
-    'RKneeAngles': ['X'],
-    'RHipAngles': ['X'],
-    'LAnkleMoment': ['X'],
-    'RAnkleMoment': ['X']
-}
+        IC_dict = {
+            "Ali_BL": 482,
+            "Ali_L1": 1,
+            "Ali_L2": 1,
+            "Ali_LS": 527,
+            "Ali_LP": 484,
+            "Alice_BL": 245,
+            "Alice_L1": 1,
+            "Alice_L2": 1,
+            "Alice_LS": 202,
+            "Alice_LP": 230,
+            "Alyanna_BL": 249,
+            "Alyanna_L1": 1,
+            "Alyanna_L2": 1,
+            "Alyanna_LS": 254,
+            "Alyanna_LP": 266,
+            "Ava_BL": 512,
+            "Ava_L1": 1,
+            "Ava_L2": 1,
+            "Ava_LS": 430,
+            "Ava_LP": 556,
+            "Blake_BL": 596,
+            "Blake_L1": 1,
+            "Blake_L2": 1,
+            "Blake_LS": 553,
+            "Blake_LP": 548,
+            "Brooke_BL": 370,
+            "Brooke_L1": 1,
+            "Brooke_L2": 1,
+            "Brooke_LS": 275,
+            "Brooke_LP": 247,
+            "Caleigh_BL": 240,
+            "Caleigh_L1": 1,
+            "Caleigh_L2": 1,
+            "Caleigh_LS": 275,
+            "Caleigh_LP": 294,
+            "Carhys_BL": 621,
+            "Carhys_L1": 1,
+            "Carhys_L2": 1,
+            "Carhys_LS": 501,
+            "Carhys_LP": 587,
+            "Isabella_BL": 434,
+            "Isabella_L1": 1,
+            "Isabella_L2": 1,
+            "Isabella_LS": 352,
+            "Isabella_LP": 304,
+            "Jasper_BL": 1213,
+            "Jasper_L1": 1,
+            "Jasper_L2": 1,
+            "Jasper_LS": 762,
+            "Jasper_LP": 869,
+            "Makayla_BL": 310,
+            "Makayla_L1": 1,
+            "Makayla_L2": 1,
+            "Makayla_LS": 477,
+            "Makayla_LP": 525,
+            "Marleigh_BL": 414,
+            "Marleigh_L1": 1,
+            "Marleigh_L2": 1,
+            "Marleigh_LS": 245,
+            "Marleigh_LP": 154,
+            "Matthias_BL": 87,
+            "Matthias_L1": 1,
+            "Matthias_L2": 1,
+            "Matthias_LS": 153,
+            "Matthias_LP": 255,
+            "Olivia_G": 254,
+            "Olivia_G_L1": 1,
+            "Olivia_G_L2": 1,
+            "Olivia_G_LS": 173,
+            "Olivia_G_LP": 180,
+            "Ruby_BL": 199,
+            "Ruby_L1": 1,
+            "Ruby_L2": 1,
+            "Ruby_LS": 285,
+            "Ruby_LP": 416,
+            "Selma_BL": 339,
+            "Selma_L1": 1,
+            "Selma_L2": 1,
+            "Selma_LS": 456,
+            "Selma_LP": 284,
+            "Teiko_BL": 253,
+            "Teiko_L1": 1,
+            "Teiko_L2": 1,
+            "Teiko_LS": 346,
+            "Teiko_LP": 270,
+            "Victoria_BL": 340,
+            "Victoria_L1": 1,
+            "Victoria_L2": 1,
+            "Victoria_LS": 374,
+            "Victoria_LP": 338
+        }
 
-columns_mapping = {}
+        # ---- MANUAL IC INPUT (Replace with your actual method later) ----
+        initial_contact = IC_dict[base_name]   # You can replace this per file if needed
 
-for col in data.columns:
-    for joint, axes in joints.items():
-        for axis in axes:
-            if f"{joint}_{axis}" in col or f"{joint}_{axis}_deg" in col or f"{joint}_{axis}_N.mm/kg" in col:
-                # Map original column to simple name like LAnkleX
-                columns_mapping[col] = f"{joint}{axis}"
+        # --- Read header + data ---
+        header_rows = pd.read_csv(file_path, nrows=5, header=None)
+        data = pd.read_csv(file_path, skiprows=5, header=None)
 
-# --- Step 6: Keep only Frame + mapped columns ---
-cols_to_keep = ['Frame'] + list(columns_mapping.keys())
-data = data[cols_to_keep]
+        header_rows = header_rows.ffill(axis=1)
 
-# --- Step 7: Rename to clean names ---
-data = data.rename(columns=columns_mapping)
+        # --- Flatten headers ---
+        new_columns = []
+        for col in range(header_rows.shape[1]):
+            parts = [
+                str(header_rows.iloc[row, col]).strip()
+                for row in range(5)
+                if str(header_rows.iloc[row, col]).strip() not in ["nan", ""]
+            ]
+            new_columns.append("_".join(parts))
 
-# --- Step 8: Check result ---
-print(data.head())
-print(data.columns)
+        data.columns = new_columns
+
+        # --- Drop unnecessary columns ---
+        data = data.loc[:, ~data.columns.str.contains("Unnamed")]
+
+        # --- Rename Frame ---
+        data = data.rename(columns={'Model Outputs_100_Frame': 'Frame'})
+        if 'Sub Frame' in data.columns:
+            data = data.drop(columns=['Sub Frame'])
+
+        # --- Select desired joint columns ---
+        joints = {
+            'LAnkleAngles': ['X','Y'],
+            'LKneeAngles': ['X'],
+            'LHipAngles': ['X'],
+            'RAnkleAngles': ['X','Y'],
+            'RKneeAngles': ['X'],
+            'RHipAngles': ['X'],
+            'LAnkleMoment': ['X'],
+            'RAnkleMoment': ['X']
+        }
+
+        columns_mapping = {}
+
+        for col in data.columns:
+            for joint, axes in joints.items():
+                for axis in axes:
+                    if f"{joint}_{axis}" in col:
+                        columns_mapping[col] = f"{joint}{axis}"
+
+        cols_to_keep = ['Frame'] + list(columns_mapping.keys())
+        data = data[cols_to_keep]
+        data = data.rename(columns=columns_mapping)
+
+        # --- Set Frame as index ---
+        data['Frame'] = pd.to_numeric(data['Frame'])
+        data = data.set_index('Frame')
+        data = data.sort_index()
+
+        # --- Extract ± window ---
+        window = data.loc[initial_contact - window_size : initial_contact + window_size]
+        mean_values = window.mean()
+
+        # --- Store results ---
+        result_dict = mean_values.to_dict()
+        result_dict["Participant"] = participant_id
+        result_dict["Trial"] = trial
+        result_dict["IC_Frame"] = initial_contact
+
+        all_results.append(result_dict)
+
+# ---- Create summary DataFrame ----
+summary_df = pd.DataFrame(all_results)
+
+print("\nAll Participants Summary:")
+print(summary_df)
+
+# Optional: Save master file
+summary_df.to_csv("IC_summary_results.csv", index=False)
