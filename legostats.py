@@ -90,8 +90,8 @@ def compute_emm_and_ci(result, trial_levels):
         X = patsy.build_design_matrices([design_info], new)[0]
         X = np.asarray(X)  # shape (1, k)
 
-        mean = float(X @ fe)
-        se = float(np.sqrt(X @ cov_fe @ X.T))
+        mean = float((X @ fe).item())
+        se = float(np.sqrt((X @ cov_fe @ X.T).item()))
         ci_low = mean - Z_95 * se
         ci_high = mean + Z_95 * se
 
@@ -194,6 +194,92 @@ fixed_rows = []
 emmeans_rows = []
 pairwise_rows = []
 
+def save_lmm_diagnostic_plots(outcome, df_model, result, emm_df_plot, plots_folder):
+    """
+    Creates:
+    1) Raw data scatter + EMMs w/ 95% CI
+    2) Residuals vs fitted
+    3) Q-Q plot of residuals
+    """
+    # ---------- 1) Raw + EMM ----------
+    plt.figure()
+
+    trials = emm_df_plot["Trial"].tolist()
+    trial_to_x = {t: i for i, t in enumerate(trials)}
+
+    x_raw = df_model["Trial"].map(trial_to_x).astype(float).to_numpy()
+    jitter = np.random.uniform(-0.08, 0.08, size=len(x_raw))
+    x_raw = x_raw + jitter
+
+    plt.scatter(x_raw, df_model[outcome].to_numpy(), alpha=0.6)
+
+    y = emm_df_plot["EMM"].to_numpy()
+    yerr = (emm_df_plot["CI_high"].to_numpy() - emm_df_plot["CI_low"].to_numpy()) / 2.0
+    x = np.arange(len(trials))
+    plt.errorbar(x, y, yerr=yerr, fmt="o", capsize=4)
+
+    plt.xticks(x, trials)
+    plt.title(f"{outcome}: Raw data + LMM EMM (95% CI)")
+    plt.xlabel("Trial")
+    plt.ylabel(outcome)
+    plt.tight_layout()
+    plt.savefig(os.path.join(plots_folder, f"{outcome}_RAW_plus_EMM.png"))
+    plt.close()
+
+    # ---------- 2) Residuals vs fitted ----------
+    fitted = np.asarray(result.fittedvalues)
+    resid = np.asarray(result.resid)
+
+    plt.figure()
+    plt.scatter(fitted, resid, alpha=0.7)
+    plt.axhline(0, linewidth=1)
+    plt.title(f"{outcome}: Residuals vs Fitted")
+    plt.xlabel("Fitted values")
+    plt.ylabel("Residuals")
+    plt.tight_layout()
+    plt.savefig(os.path.join(plots_folder, f"{outcome}_RESID_vs_FITTED.png"))
+    plt.close()
+
+    # ---------- 3) Q-Q plot ----------
+    plt.figure()
+    sm.qqplot(resid, line="45", fit=True)
+    plt.title(f"{outcome}: Residual Q-Q Plot")
+    plt.tight_layout()
+    plt.savefig(os.path.join(plots_folder, f"{outcome}_QQplot.png"))
+    plt.close()
+
+
+def save_spaghetti_plot(outcome, df_model, emm_df_plot, plots_folder):
+    """
+    Spaghetti plot:
+    - Each participant = one line across trials
+    - Overlays LMM EMMs
+    """
+    plt.figure()
+
+    trials = emm_df_plot["Trial"].tolist()
+    trial_to_x = {t: i for i, t in enumerate(trials)}
+
+    # One line per participant
+    for pid, sub_df in df_model.groupby("Participant"):
+        sub_df = sub_df.sort_values("Trial")
+        x = sub_df["Trial"].map(trial_to_x).to_numpy()
+        y = sub_df[outcome].to_numpy()
+        plt.plot(x, y, alpha=0.4)
+
+    # Overlay EMM
+    x_emm = np.arange(len(trials))
+    y_emm = emm_df_plot["EMM"].to_numpy()
+    plt.plot(x_emm, y_emm, marker="o", linewidth=3)
+
+    plt.xticks(x_emm, trials)
+    plt.title(f"{outcome}: Participant trajectories + LMM mean")
+    plt.xlabel("Trial")
+    plt.ylabel(outcome)
+    plt.tight_layout()
+    plt.savefig(os.path.join(plots_folder, f"{outcome}_SPAGHETTI.png"))
+    plt.close()
+
 for outcome in outcomes:
     if outcome not in df.columns:
         print(f"Skipping {outcome}: not found in CSV.")
@@ -255,84 +341,15 @@ for outcome in outcomes:
     emm_df.insert(0, "Outcome", outcome)
     emmeans_rows.append(emm_df)
 
-    def save_lmm_diagnostic_plots(outcome, df_model, result, emm_df_plot, plots_folder):
-        """
-        Creates:
-        1) Raw data scatter + EMMs w/ 95% CI
-        2) Residuals vs fitted
-        3) Q-Q plot of residuals
-        """
-        # ---------- 1) Raw + EMM ----------
-        plt.figure()
-
-        # jitter x positions so points don't overlap
-        trials = emm_df_plot["Trial"].tolist()
-        trial_to_x = {t: i for i, t in enumerate(trials)}
-        x_raw = df_model["Trial"].map(trial_to_x).astype(float).to_numpy()
-        jitter = np.random.uniform(-0.08, 0.08, size=len(x_raw))
-        x_raw = x_raw + jitter
-
-        plt.scatter(x_raw, df_model[outcome].to_numpy(), alpha=0.6)
-
-        # EMM line + CI bars
-        y = emm_df_plot["EMM"].to_numpy()
-        yerr = (emm_df_plot["CI_high"].to_numpy() - emm_df_plot["CI_low"].to_numpy()) / 2.0
-        x = np.arange(len(trials))
-        plt.errorbar(x, y, yerr=yerr, fmt="o", capsize=4)
-
-        plt.xticks(x, trials)
-        plt.title(f"{outcome}: Raw data + LMM EMM (95% CI)")
-        plt.xlabel("Trial")
-        plt.ylabel(outcome)
-        plt.tight_layout()
-        plt.savefig(os.path.join(plots_folder, f"{outcome}_RAW_plus_EMM.png"))
-        plt.close()
-
-        # ---------- 2) Residuals vs fitted ----------
-        fitted = result.fittedvalues
-        resid = result.resid
-
-        plt.figure()
-        plt.scatter(fitted, resid, alpha=0.7)
-        plt.axhline(0, linewidth=1)
-        plt.title(f"{outcome}: Residuals vs Fitted")
-        plt.xlabel("Fitted values")
-        plt.ylabel("Residuals")
-        plt.tight_layout()
-        plt.savefig(os.path.join(plots_folder, f"{outcome}_RESID_vs_FITTED.png"))
-        plt.close()
-
-        # ---------- 3) Q-Q plot ----------
-        plt.figure()
-        sm.qqplot(resid, line="45", fit=True)
-        plt.title(f"{outcome}: Residual Q-Q Plot")
-        plt.tight_layout()
-        plt.savefig(os.path.join(plots_folder, f"{outcome}_QQplot.png"))
-        plt.close()
-
-    # Plot EMMs with 95% CI bars
     emm_df_plot = emm_df.sort_values("Trial")
-    x = emm_df_plot["Trial"].tolist()
-    y = emm_df_plot["EMM"].to_numpy()
-    yerr = (emm_df_plot["CI_high"].to_numpy() - emm_df_plot["CI_low"].to_numpy()) / 2.0
-
-    plt.figure()
-    plt.errorbar(x, y, yerr=yerr, fmt="o", capsize=4)
-    plt.title(f"Estimated marginal means (95% CI): {outcome}")
-    plt.xlabel("Trial")
-    plt.ylabel(outcome)
-    plt.tight_layout()
-    plt.savefig(os.path.join(plots_folder, f"{outcome}_EMM_95CI.png"))
-    plt.close()
-
-    save_lmm_diagnostic_plots(outcome, df_model, result, emm_df_plot, plots_folder)
-
     # -------------------------
     # Pairwise contrasts (requested or all) + 95% CI
     # -------------------------
     pair_df = compute_pairwise_contrasts(result, trial_levels, outcome, mode=pairwise_mode)
     pairwise_rows.append(pair_df)
 
+    save_lmm_diagnostic_plots(outcome, df_model, result, emm_df_plot, plots_folder)
+    save_spaghetti_plot(outcome, df_model, emm_df_plot, plots_folder)
 
 # =========================
 # COMBINE TABLES
